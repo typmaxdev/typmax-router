@@ -154,9 +154,10 @@ def _edges(board):
             yield tuple(poly[k]), tuple(poly[(k + 1) % len(poly)])
 
 
-def violations(board, only_ids=None):
+def violations(board, only_ids=None, copper_tol=TOL):
     """Rule violations (module docstring) with at least one item in only_ids
-    (all when None), as (id_a, id_b, distance, needed)."""
+    (all when None), as (id_a, id_b, distance, needed). `copper_tol`: the nm of
+    slack between two items of copper (the edge and holes keep TOL)."""
     sh = shapes(board)
     rules = board["rules"]
     dflt = rules["classes"][rules["default_class"]]["clearance"]
@@ -202,7 +203,7 @@ def violations(board, only_ids=None):
                 continue
             need = max(clearance(rules, a[1]), clearance(rules, b[1]))
             d = _dist((a[3], a[4]), (b[3], b[4]))
-            if d + TOL < need:
+            if d + copper_tol < need:
                 bad.append((a[0], b[0], round(d), need))
     return bad
 

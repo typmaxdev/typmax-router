@@ -196,7 +196,7 @@ Result:
 
 ```json
 {"revision": 0,
- "engine": {"name": "typmax-router", "version": "0.4.0",
+ "engine": {"name": "typmax-router", "version": "0.5.0",
             "pns": "KiCad 10.0.7 pcbnew/router @ 69cafb907ebc", "protocol": 2},
  "proposal": {
    "remove": ["trk-c1", "trk-c2"],
@@ -321,7 +321,7 @@ placers and returns a proposal plus the length the engine counts.
 | `amplitude` | no | `[min, max]`, nm, 0 < min ≤ max ≤ 1e8: the meanders' height; default `[200000, 1000000]` (the engine's) |
 | `corners` | no | `chamfer` (default): 45° corners of KiCad's default size (80 % of half the spacing); `square`: the sharpest corner the engine draws, a 45° chamfer of half the track width (it refuses any sharper, KiCad issue 8629). Arcs are not offered yet |
 | `single_sided` | no | default false: every meander on one side of the line |
-| `mode` | no | `walkaround` only (the default): the meander placers fit a meander only where it collides with nothing and never shove; anything else is `invalid_params` |
+| `mode` | no | `walkaround` (the default): the meander placers fit a meander only where it collides with nothing, as KiCad's do, and push nothing. `shove` (since service 0.5.0): a bump that meets tracks and vias of other nets pushes them aside with the engine's shove, as `route`'s `shove` does, and the pushed copper comes back in the proposal's `remove`/`add`. A bump that meets anything shove may not move (a pad, a keepout, fixed `copper`, a hole, the board edge, a `locked` track or via; for `skew`, the partner's copper, which is never pushed) keeps out or gets smaller, as in `walkaround`, and the result's `stopped_by` names what stopped it. `mark_obstacles` is `invalid_params` |
 
 `pair_length` and `skew` need a pair the engine can assemble from the track: a
 partner track of the other member, parallel, at the same width, on the same layer
@@ -352,7 +352,35 @@ Result:
   only add length, so the proposal is empty and `length` is the length now).
 - `proposal`: the engine rewrites the whole line it tunes; tracks it gives back
   unchanged are left out (neither removed nor added). An empty proposal changes
-  nothing.
+  nothing. With `mode: shove` it also holds every track and via of another net the
+  meander pushed aside, each as a remove plus an add (`route`'s shape); a `locked`
+  item is never among them.
+- `shove` (`mode: shove` only, since service 0.5.0): `pushed` (the proposal pushes
+  other copper aside), `none` (it pushes nothing: walkaround's meander already reached
+  the window, or nothing in the way could be pushed, or pushing came no closer to the
+  target) or `failed` (the final push failed; the answer is walkaround's).
+- `stopped_by` (`mode: shove` only, since service 0.5.0): `{"items": [ids], "edge":
+  bool}`, what kept a bump out or made it smaller because shove could not move it:
+  the ids of pads, keepouts, `copper`, `locked` tracks and vias, and of tracks and
+  vias a push could not move far enough, sorted, each once; `edge` is true when the
+  board edge did. A `skew` tune's partner always stops the bumps on its side and is
+  never named. It names what stopped bumps while the meander was planned, so it may
+  name something even when `status` is `tuned` (a bump made smaller there, the
+  target still reached); it is empty when walkaround's meander reached the window.
+- How `mode: shove` answers: walkaround is tried first and kept when it reaches the
+  window (or the line is `too_long`), so nothing is pushed that need not be. Else the
+  meander is planned bump by bump, each pushing what it meets aside (at most 64
+  pushes are tried; past them a bump that meets copper is refused, as in
+  `walkaround`), and the final line is then pushed into the board once, afresh, so
+  other copper moves only as far as the final meander needs. The answer is never
+  further from the target than walkaround's: when the shoving meander comes no
+  closer, or its final push fails (the pushes made while planning were each possible
+  and their sum is not, e.g. a pushed track meeting pads behind it), the answer is
+  walkaround's meander.
+- **A pushed track or via of another net gets longer**: it goes round the bumps. On
+  the test board two neighbours 1 mm away grew from 26.000 to 27.453 mm each for a
+  50 mm target. The proposal carries their new copper; a client that holds lengths or
+  a pair's skew on other nets measures them again.
 - Determinism and the golden-line gate are `route`'s.
 
 ## `ping`, `stats`
@@ -386,7 +414,7 @@ binary offers without probing for `unknown_method`; a binary older than 0.4.0 ha
 | `via_not_allowed` | a via waypoint without `via_allowed` (`route`, `route_pair`) |
 | `drag_refused` | the dragger refuses the item/grab point, or the item has no net |
 | `hole_too_close` | the proposal would add a hole closer than `hole_to_hole` to a hole of its own net (or of no net) |
-| `locked` | dragging a locked item; tuning a locked track, or a tune that would change locked copper (a `pair_length` partner's line) |
+| `locked` | dragging a locked item; tuning a locked track, or a tune that would change locked copper (a `pair_length` partner's line). A `shove` tune never pushes locked copper: it names it in `stopped_by` instead |
 | `pair_mismatch` | a `route_pair` end pad not on its member's net; a `tune` `track` on neither member of the pair |
 | `pair_not_coupled` | a `route_pair` `start`/`end` whose `n` end is not the item the engine couples with its `p` end; a `tune` pair aim with no partner track the engine assembles, or no coupled section in the span |
 | `pair_class_mismatch` | the two members' classes differ in `track_width`, `via_diameter` or `via_drill` |
@@ -418,6 +446,18 @@ binary's methods from `ping.methods` (a binary without the key predates 0.4.0 an
 serves the six methods of service 0.3.1).
 
 ## Changelog
+
+### service 0.5.0 (protocol 2, additive)
+
+- `tune` takes `mode: shove`: other nets' tracks and vias are pushed aside for the
+  meander with the engine's shove (each aim; for `skew` the partner is never pushed)
+  and come back in the proposal; its result carries `shove` and `stopped_by`. It
+  never answers further from the target than `walkaround`, which stays the default
+  with its answers unchanged.
+- 0.5.0 carries patches/0006, an access change in the pair tuner's header that the
+  shoving tuner (src/tune.cpp) needs; it changes no behaviour of KiCad's code.
+- No answer to an existing request changed beyond `engine.version`: the golden lines
+  of the earlier requests differ from 0.4.0's only in the version string.
 
 ### service 0.4.0 (protocol 2, additive)
 

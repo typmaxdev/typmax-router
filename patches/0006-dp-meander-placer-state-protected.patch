@@ -1,0 +1,35 @@
+SPDX-License-Identifier: GPL-3.0-or-later
+SPDX-FileCopyrightText: 2026 The typmax-router authors
+Subject: the pair tuner's state is protected, not private
+Upstream-file: pcbnew/router/pns_dp_meander_placer.h
+Why: `tune` with `mode: shove` (service 0.5.0) is a subclass of each meander
+ placer in src/tune.cpp that tests a bump against other nets' copper with
+ PNS's own SHOVE and commits the shoved copper with the meander. The
+ single-track tuner (MEANDER_PLACER) keeps its node, line, result and final
+ shape protected; the pair tuner (DP_MEANDER_PLACER) keeps the same state
+ private, so no subclass could reach it. This changes one access specifier:
+ no code, no layout, no behaviour of KiCad's own tuner.
+Upstream: no: KiCad's tuner has no subclass that needs it.
+
+--- a/pcbnew/router/pns_dp_meander_placer.h
++++ b/pcbnew/router/pns_dp_meander_placer.h
+@@ -4,6 +4,10 @@
+  * Copyright (C) 2013-2014 CERN
+  * Copyright The KiCad Developers, see AUTHORS.txt for contributors.
+  *
++ * Modified by the typmax-router authors, 2026-12-07: the pair tuner's state is
++ *   protected, not private, so a subclass can shove while it tunes
++ *   (patches/0006-dp-meander-placer-state-protected.patch in the typmax-router repository).
++ *
+  * @author Tomasz Wlostowski <tomasz.wlostowski@cern.ch>
+  *
+  * This program is free software: you can redistribute it and/or modify it
+@@ -118,7 +122,7 @@
+     bool CheckFit( MEANDER_SHAPE* aShape ) override;
+ 
+ 
+-private:
++protected:
+     friend class MEANDER_SHAPE;
+ 
+     void meanderSegment( const SEG& aBase );

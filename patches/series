@@ -11,7 +11,8 @@
 #
 # At KiCad 10.0.7: five upstream-bug fixes (arcs as shove obstacles, the
 # arc hull's margin, two orders that depended on addresses, a differential
-# pair's continuation gateways after a waypoint); every
+# pair's continuation gateways after a waypoint) and one access change (the
+# pair tuner's state protected, for tune's shove mode); every
 # other difference from KiCad's own build is a stand-in under shim/
 # (SOURCE.md, "What is not KiCad's").
 0001-shove-search-arc-obstacles.patch
@@ -19,3 +20,4 @@
 0003-obstacle-order-by-item-serial.patch
 0004-virtual-vias-in-a-stable-order.patch
 0005-dp-continuation-gateways.patch
+0006-dp-meander-placer-state-protected.patch

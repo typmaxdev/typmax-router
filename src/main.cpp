@@ -29,7 +29,7 @@ namespace {
 constexpr int PROTOCOL_VERSION = 2;
 // Bump SERVICE_VERSION whenever the same request could get a different answer
 // (a KiCad update does: MAINTAINING.md "Updating to a new KiCad release").
-constexpr const char* SERVICE_VERSION = "0.4.0";
+constexpr const char* SERVICE_VERSION = "0.5.0";
 // The vendored KiCad, from vendor/kicad.manifest (CMakeLists.txt)
 constexpr const char* PNS_SOURCE = "KiCad " TYPMAX_KICAD_TAG " pcbnew/router @ " TYPMAX_KICAD_COMMIT;
 constexpr size_t WORKER_STACK = 64 * 1024 * 1024; // PNS recursion is deep (an earlier prototype: 64 KB crashes)
@@ -270,6 +270,16 @@ tj::Value do_tune(const tj::Value& p)
     if (rq.aim == tr::Aim::Skew)
         r.set("skew", t.skew);
     r.set("status", tune_status(t.status));
+    if (rq.mode == tr::Mode::Shove) {
+        tj::Value ids = tj::arr();
+        for (const auto& id : t.stopped_by)
+            ids.push(id);
+        tj::Value stops = tj::obj();
+        stops.set("items", ids);
+        stops.set("edge", t.stopped_edge);
+        r.set("stopped_by", stops);
+        r.set("shove", t.shove == tr::Shove::Pushed ? "pushed" : t.shove == tr::Shove::Failed ? "failed" : "none");
+    }
     return r;
 }
 
