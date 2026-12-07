@@ -104,8 +104,7 @@ void tune_shape(const tj::Value& p, TuneRequest& r)
             bad_params("\"corners\" must be square or chamfer");
     }
     r.single_sided = opt_bool(p, "single_sided", false);
-    if (const tj::Value* m = opt(p, "mode"); m && !(m->is_string() && m->as_string() == "walkaround"))
-        bad_params("\"mode\" must be walkaround: the engine's meander placers never shove");
+    r.mode = pair_mode(p); // walkaround (the default) or shove (service 0.5.0)
 }
 
 } // namespace

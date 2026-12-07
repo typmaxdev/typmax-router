@@ -154,9 +154,9 @@ def _edges(board):
             yield tuple(poly[k]), tuple(poly[(k + 1) % len(poly)])
 
 
-def violations(board, only_ids=None):
+def violations(board, only_ids=None, tol=TOL):
     """Rule violations (module docstring) with at least one item in only_ids
-    (all when None), as (id_a, id_b, distance, needed)."""
+    (all when None), as (id_a, id_b, distance, needed); `tol` nm of slack."""
     sh = shapes(board)
     rules = board["rules"]
     dflt = rules["classes"][rules["default_class"]]["clearance"]
@@ -171,7 +171,7 @@ def violations(board, only_ids=None):
             a, b = hs[i], hs[j]
             if mine(a[0]) or mine(b[0]):
                 d = math.dist(a[2], b[2]) - a[3] - b[3]
-                if d + TOL < hole_to_hole:
+                if d + tol < hole_to_hole:
                     bad.append((a[0], b[0], round(d), hole_to_hole))
     for h in hs:
         for s in sh:
@@ -180,14 +180,14 @@ def violations(board, only_ids=None):
             if h[1] and h[1] == s[1]:
                 continue  # same net: not a rule this checker claims
             d = _dist(("disc", (h[2], h[3])), (s[3], s[4]))
-            if d + TOL < hole_clearance:
+            if d + tol < hole_clearance:
                 bad.append((s[0], h[0] + "(hole)", round(d), hole_clearance))
     for s in sh:
         if not mine(s[0]):
             continue
         for e in _edges(board):
             d = _dist((s[3], s[4]), ("capsule", (e[0], e[1], 0)))
-            if d + TOL < edge_clearance:
+            if d + tol < edge_clearance:
                 bad.append((s[0], "edge", round(d), edge_clearance))
     for i in range(len(sh)):
         for j in range(i + 1, len(sh)):
@@ -202,7 +202,7 @@ def violations(board, only_ids=None):
                 continue
             need = max(clearance(rules, a[1]), clearance(rules, b[1]))
             d = _dist((a[3], a[4]), (b[3], b[4]))
-            if d + TOL < need:
+            if d + tol < need:
                 bad.append((a[0], b[0], round(d), need))
     return bad
 

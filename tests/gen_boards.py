@@ -163,6 +163,34 @@ BOARDS = {
         track("trk-p1", "DP", "F.Cu", (5, 10), (25, 10)),
         track("trk-n1", "DN", "F.Cu", (5, 10.5), (25, 10.5)),
     ]),
+    # tune with mode shove (service 0.5.0): the net-A track of "tune" between a
+    # net-B track 1 mm below and a net-C track 1 mm above, each pad to pad, which
+    # leave a walkaround meander too little room for a 45 mm target.
+    "tune_shove": board([
+        smd("U1.1", "U1", "1", "A", 5, 10, 0.3, 0.3),
+        smd("U2.1", "U2", "1", "A", 25, 10, 0.3, 0.3),
+        tht("J1.1", "J1", "1", "B", 2, 11),
+        tht("J2.1", "J2", "1", "B", 28, 11),
+        tht("J3.1", "J3", "1", "C", 2, 9),
+        tht("J4.1", "J4", "1", "C", 28, 9),
+    ], tracks=[
+        track("trk-a1", "A", "F.Cu", (5, 10), (25, 10)),
+        track("trk-b1", "B", "F.Cu", (2, 11), (28, 11)),
+        track("trk-c1", "C", "F.Cu", (2, 9), (28, 9)),
+    ]),
+    # The tune_pair pair between a net-B track 1 mm below DN and a net-C track
+    # 1 mm above DP, to tune as a pair and for skew with mode shove.
+    "tune_pair_shove": board(pair_pads() + [
+        tht("J1.1", "J1", "1", "B", 2, 11.5),
+        tht("J2.1", "J2", "1", "B", 28, 11.5),
+        tht("J3.1", "J3", "1", "C", 2, 9),
+        tht("J4.1", "J4", "1", "C", 28, 9),
+    ], tracks=[
+        track("trk-p1", "DP", "F.Cu", (5, 10), (25, 10)),
+        track("trk-n1", "DN", "F.Cu", (5, 10.5), (25, 10.5)),
+        track("trk-b1", "B", "F.Cu", (2, 11.5), (28, 11.5)),
+        track("trk-c1", "C", "F.Cu", (2, 9), (28, 9)),
+    ]),
 }
 
 

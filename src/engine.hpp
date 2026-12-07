@@ -89,6 +89,7 @@ struct TuneRequest {
     std::optional<int64_t> amp_min, amp_max;
     Corners corners = Corners::Chamfer;
     bool single_sided = false;
+    Mode mode = Mode::Walkaround; // or Shove: other nets' tracks and vias pushed aside for the meanders
 };
 
 enum class TuneStatus { Tuned, TooShort, TooLong };
@@ -98,6 +99,12 @@ struct TuneResult {
     int64_t length = 0; // the tuned member's length as the engine counts it, track length only
     int64_t skew = 0;   // Aim::Skew: the tuned member's length less its partner's
     TuneStatus status = TuneStatus::TooShort;
+    // Mode::Shove only: the ids of what kept a bump out or made it smaller and
+    // could not be pushed aside (pads, locked tracks and vias, keepouts, fixed
+    // copper, holes, the board edge's "outline"; a track or via shove could
+    // not move far enough), sorted, each once
+    std::vector<std::string> stopped_by;
+    bool stopped_edge = false; // the board edge stopped a bump
 };
 
 // Wall time of the last PNS world build (SyncWorld), for `timing` responses.
