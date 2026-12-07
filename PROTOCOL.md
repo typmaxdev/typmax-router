@@ -196,8 +196,8 @@ Result:
 
 ```json
 {"revision": 0,
- "engine": {"name": "typmax-router", "version": "0.5.0",
-            "pns": "KiCad 10.0.7 pcbnew/router @ 69cafb907ebc", "protocol": 2},
+ "engine": {"name": "typmax-router", "version": "0.5.1",
+            "pns": "KiCad 10.0.8 pcbnew/router @ e432beac2668", "protocol": 2},
  "proposal": {
    "remove": ["trk-c1", "trk-c2"],
    "add": [
@@ -446,6 +446,17 @@ binary's methods from `ping.methods` (a binary without the key predates 0.4.0 an
 serves the six methods of service 0.3.1).
 
 ## Changelog
+
+### service 0.5.1 (protocol 2, unchanged on the wire)
+
+- The engine is KiCad 10.0.8's router (it was 10.0.7's): `engine.pns` reads
+  `KiCad 10.0.8 pcbnew/router @ e432beac2668`. All six patches carry over unchanged.
+- 10.0.8 guards a null shape in the item index and lets the board interface prune
+  zone-joined items from the search for an unconnected item (ratlines); the service
+  models no zones and draws no ratlines, so neither reaches an answer.
+- No answer changed beyond the service's identity (`engine.version`, `engine.pns`,
+  and `ping`'s `version`): every golden line is byte-identical to 0.5.0's otherwise,
+  and the fixture boards route the same.
 
 ### service 0.5.0 (protocol 2, additive)
 
