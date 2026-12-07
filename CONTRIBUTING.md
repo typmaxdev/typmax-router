@@ -33,6 +33,13 @@ service, the patches and the build; MIT for `tools/`, `tests/`, `docker/` and
 (or gets an entry in REUSE.toml if it cannot carry a comment); `t_spdx_headers` fails
 otherwise.
 
+Reading KiCad's source is fine; copying it into an MIT file is not. Code derived from
+KiCad lives in `src/`, `shim/` or `patches/` (GPL). Nothing in `tools/` or `tests/` may
+carry KiCad's code, comments, strings, structure or distinctive names: CI's copy check
+(`node tools/copy-check.mjs --kicad vendor/kicad --paths tools,tests --allow
+tools/copy-check-allow.json`) fails on any, and `tools/copy-check-allow.json` lists the
+few things interop legitimately shares, each with its reason.
+
 ## Building and testing
 
 README.md ("Build", "Test") and MAINTAINING.md have the commands. Before you open a pull request:

@@ -26,6 +26,11 @@ SPDX-FileCopyrightText = "The KiCad Developers"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 [[annotations]]
+path = ["tools/copy-check-allow.json"]
+SPDX-FileCopyrightText = "2026 The typmax-router authors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = ["vendor/kicad.manifest"]
 SPDX-FileCopyrightText = "2026 The typmax-router authors"
 SPDX-License-Identifier = "MIT"

@@ -1,0 +1,7 @@
+{
+  "_": "The copy check's allowlist for tools/ and tests/ (tools/copy-check.mjs). Those folders are MIT and hold no KiCad code; src/, shim/ and patches/ are GPL-3.0-or-later and may derive from KiCad, so they are not checked. An entry names what interop legitimately shares with vendor/kicad, with its reason; a real copy is removed from tools/ or tests/, never listed here. `exclude` names one generated file, `identifiers` a name, `strings` a literal, `hits` one hit by its kind, file pair and exact text.",
+  "exclude": [],
+  "identifiers": [],
+  "strings": [],
+  "hits": []
+}

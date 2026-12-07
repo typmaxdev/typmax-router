@@ -86,7 +86,11 @@ file names its licence in an `SPDX-License-Identifier` line (or in
 | other documents | GPL-3.0-or-later |
 
 A client talks to the service only through the protocol, so no GPL code needs to
-enter the client. KiCad's demo boards used by the fixture tests (CC BY-SA 4.0) are
+enter the client. `src/`, `shim/` and `patches/` may derive from KiCad (they are GPL,
+as it is); `tools/` and `tests/` are MIT and hold no KiCad code. CI's copy check holds
+the second: `node tools/copy-check.mjs --kicad vendor/kicad --paths tools,tests --allow
+tools/copy-check-allow.json` fails on a comment, string, function structure or
+distinctive name of `vendor/kicad/` found in them. KiCad's demo boards used by the fixture tests (CC BY-SA 4.0) are
 downloaded, never committed.
 
 ## Contributing and security

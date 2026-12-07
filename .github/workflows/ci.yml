@@ -64,6 +64,11 @@ jobs:
       - name: Test (synthetic, determinism, watcher)
         run: ctest --test-dir build --output-on-failure -R '^(synthetic|determinism|watcher)$'
 
+      # tools/ and tests/ are MIT: no KiCad code, comment, string, structure or distinctive name of vendor/kicad
+      # may be in them (README.md "Licences"). src/, shim/ and patches/ are GPL and may derive from KiCad.
+      - name: Copy check (tools/ and tests/ hold no KiCad code)
+        run: node tools/copy-check.mjs --kicad vendor/kicad --paths tools,tests --allow tools/copy-check-allow.json
+
   build-test-macos:
     runs-on: macos-15
     timeout-minutes: 45
