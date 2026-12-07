@@ -250,33 +250,48 @@ std::vector<const PNS::ITEM*> colliding(PNS::NODE* node, const std::vector<PNS::
     return out;
 }
 
-// The lines in `node` once SHOVE has pushed other copper aside for them, or null
-// when it cannot (an obstacle it may not move, a push that runs into one, or its
-// iteration limit). The heads themselves are never changed: a shove that would
-// reshape the meander is no shove of other copper.
+// The lines in a branch of `node` once SHOVE has pushed other copper aside for
+// them (the heads not added), or null when it cannot (an obstacle it may not move,
+// a push that runs into one, or its iteration limit). The heads themselves are
+// never changed: a shove that would reshape the meander is no shove of other
+// copper. SHOVE works in a branch of its own here, so a failed try leaves no node
+// behind: the branch and whatever SHOVE hung under it are freed at once.
 PNS::NODE* shove_for(PNS::NODE* node, PNS::ROUTER* router, const std::vector<PNS::LINE>& lines)
 {
-    PNS::SHOVE sh(node, router);
+    PNS::NODE* trial = node->Branch();
+    PNS::NODE* out = nullptr;
+    {
+        PNS::SHOVE sh(trial, router);
+        for (const PNS::LINE& l : lines)
+            sh.AddHeads(l, PNS::SHOVE::SHP_SHOVE);
+        if (sh.Run() == PNS::SHOVE::SH_OK && !sh.HeadsModified())
+            out = sh.CurrentNode();
+    }
     for (const PNS::LINE& l : lines)
-        sh.AddHeads(l, PNS::SHOVE::SHP_SHOVE);
-    if (sh.Run() != PNS::SHOVE::SH_OK || sh.HeadsModified())
-        return nullptr;
-    PNS::NODE* out = sh.CurrentNode();
-    for (const PNS::LINE& l : lines)
-        if (out->CheckColliding(&l))
-            return nullptr;
+        if (out && out->CheckColliding(&l))
+            out = nullptr;
+    if (!out) {
+        trial->KillChildren();
+        delete trial;
+    }
     return out;
 }
 
+// How many shoves one tune may try while it plans (each a full SHOVE run): past
+// it, a bump that meets other copper is refused as walkaround refuses it. It
+// bounds a request's time and memory on a board where every push fails (a bus
+// fenced by locked copper), which grow with each try.
+constexpr int SHOVE_TRIES_MAX = 64;
+
 // A meander placer that shoves. Planning: a bump that meets only tracks and vias
 // of other nets that are not locked is kept when SHOVE can push them aside, in a
-// node that carries every push made for the bumps kept so far (and the bumps
-// themselves, so a later push keeps off them); a bump that meets anything else
-// is refused, as the walkaround placer refuses it, and what it met is kept in
-// `stops`. Committing: the final line (both members' lines for a pair) is shoved
-// once, afresh, into the placer's own node, so other copper moves only as far as
-// the final meander needs; that shove failing leaves `shove_failed` set and
-// commits nothing.
+// node that carries every push made for the bumps kept so far and every bump kept
+// so far, locked, so a later push keeps off them and never moves them; a bump that
+// meets anything else is refused, as the walkaround placer refuses it, and what it
+// met is kept in `stops`. Committing: the final line (both members' lines for a
+// pair) is shoved once, afresh, into the placer's own node, so other copper moves
+// only as far as the final meander needs; that shove failing leaves `shove_failed`
+// set and commits nothing.
 template <class BASE>
 class SHOVING : public BASE {
 public:
@@ -284,7 +299,11 @@ public:
 
     Stops stops;
     bool shove_failed = false;
+    bool pushed = false; // the committed meander pushed other copper aside
+    int tries = 0;       // shoves tried while planning
 
+    // One Move per request: the planning node hangs under the node the base's
+    // Move makes, and is freed with it (tune_shoving kills the world's children).
     bool Move(const VECTOR2I& aP, PNS::ITEM* aEndItem) override
     {
         m_running = nullptr;
@@ -295,30 +314,27 @@ public:
     {
         PNS::NODE* node = m_running ? m_running : this->m_currentNode;
         std::vector<PNS::LINE> lines = bump_lines(aShape);
-        std::vector<const PNS::ITEM*> hit = colliding(node, lines);
         if (!self_clear(aShape))
             return false;
-        if (hit.empty())
+        std::vector<const PNS::ITEM*> hit = colliding(node, lines);
+        if (hit.empty()) {
+            keep(node, lines);
             return true;
-        bool movable = true;
+        }
+        bool movable = tries < SHOVE_TRIES_MAX;
         for (const PNS::ITEM* it : hit)
-            if (!shoveable(it)) {
+            if (!shoveable(it))
                 movable = false;
-                if (it->Parent())
-                    stops.items.insert(it->Parent());
-            }
-        if (!movable)
-            return false;
-        PNS::NODE* next = shove_for(node, this->Router(), lines);
+        PNS::NODE* next = nullptr;
+        if (movable) {
+            tries++;
+            next = shove_for(node, this->Router(), lines);
+        }
         if (!next) {
-            for (const PNS::ITEM* it : hit)
-                if (it->Parent())
-                    stops.items.insert(it->Parent());
+            stop(hit, movable);
             return false;
         }
-        for (PNS::LINE& l : lines)
-            next->Add(l);
-        m_running = next;
+        keep(next, lines);
         return true;
     }
 
@@ -329,11 +345,14 @@ public:
         std::vector<PNS::LINE> lines = final_lines();
         if (colliding(this->m_currentNode, lines).empty())
             return BASE::FixRoute(aP, aEndItem, aForceFinish);
+        std::vector<const PNS::ITEM*> hit = colliding(this->m_currentNode, lines);
         PNS::NODE* shoved = shove_for(this->m_currentNode, this->Router(), lines);
         if (!shoved) {
             shove_failed = true;
+            stop(hit, true); // what the final line met and could not push
             return false;
         }
+        pushed = true;
         for (PNS::LINE& l : lines)
             shoved->Add(l);
         this->m_currentNode = shoved;
@@ -345,6 +364,26 @@ private:
     static constexpr bool PAIR = std::is_base_of_v<PNS::DP_MEANDER_PLACER, BASE>;
 
     PNS::NODE* m_running = nullptr; // the planning node: m_currentNode's branch with the pushes so far
+
+    // A kept bump joins the planning node, locked: later pushes keep off it.
+    void keep(PNS::NODE* node, std::vector<PNS::LINE>& lines)
+    {
+        PNS::NODE* next = node == this->m_currentNode ? node->Branch() : node;
+        for (PNS::LINE& l : lines) {
+            l.Mark(l.Marker() | PNS::MK_LOCKED);
+            next->Add(l);
+        }
+        m_running = next;
+    }
+
+    // What a refused bump met: all of it when a push was tried and failed, else
+    // what shove may not move (a capped try names what it met, as walkaround would).
+    void stop(const std::vector<const PNS::ITEM*>& hit, bool tried)
+    {
+        for (const PNS::ITEM* it : hit)
+            if (it->Parent() && (tried || !shoveable(it) || tries >= SHOVE_TRIES_MAX))
+                stops.items.insert(it->Parent());
+    }
 
     std::vector<PNS::LINE> bump_lines(PNS::MEANDER_SHAPE* aShape)
     {
@@ -402,12 +441,21 @@ TuneResult tune_span(Session& s, const Board& b, const TuneRequest& rq, const Tr
 }
 
 // The ids of what stopped bumps, sorted, each once; the board edge (no id) as "edge".
-void say_stops(Session& s, const Stops& st, TuneResult& r)
+// A skew tune's partner always stops the bumps on its side and is never pushed,
+// so naming it says nothing: its tracks and vias (`quiet`) are left out.
+void say_stops(Session& s, const Board& b, const Stops& st, const std::string& quiet, TuneResult& r)
 {
     std::set<std::string> ids;
-    for (const BOARD_ITEM* p : st.items)
-        if (const Tag* t = s.iface.tag(p); t && t->kind != Kind::VIRTUAL)
-            ids.insert(t->kind == Kind::OUTLINE ? std::string() : t->id);
+    for (const BOARD_ITEM* p : st.items) {
+        const Tag* t = s.iface.tag(p);
+        if (!t || t->kind == Kind::VIRTUAL)
+            continue;
+        const Track* tr = t->kind == Kind::TRACK ? b.find_track(t->id) : nullptr;
+        const Via* v = t->kind == Kind::VIA ? b.find_via(t->id) : nullptr;
+        if (!quiet.empty() && ((tr && tr->net == quiet) || (v && v->net == quiet)))
+            continue;
+        ids.insert(t->kind == Kind::OUTLINE ? std::string() : t->id);
+    }
     r.stopped_edge = ids.erase(std::string()) > 0;
     r.stopped_by.assign(ids.begin(), ids.end());
 }
@@ -423,12 +471,20 @@ TuneResult tune_shoving(Session& s, const Board& b, const TuneRequest& rq, const
         if (!s.router.StartRouting(vi(rq.from), it, t.layer))
             throw refusal(s.router, "tune_refused", "PNS refused to tune this track here");
     }
+    // Every node the placer and SHOVE hang under the world (planning branches,
+    // tries) is freed when this returns or throws, as ROUTER::StopRouting frees a
+    // stock placer's; the proposal is read before that.
+    struct Kill {
+        PNS::NODE* world;
+        ~Kill() { world->KillChildren(); }
+    } kill{s.router.GetWorld()};
+    const std::string partner_net = rq.aim == Aim::Skew ? (t.net == rq.p ? rq.n : rq.p) : std::string();
     if (rq.aim == Aim::Skew) {
         // A skew tune's partner is never pushed: moving it would change the length
         // the skew is measured against and uncouple the pair. It is held as locked
         // copper is, in this request's world only (the session is the request's).
         std::set<PNS::ITEM*> partner_items;
-        s.router.GetWorld()->AllItemsInNet(s.iface.net(t.net == rq.p ? rq.n : rq.p), partner_items);
+        s.router.GetWorld()->AllItemsInNet(s.iface.net(partner_net), partner_items);
         for (PNS::ITEM* x : partner_items)
             x->Mark(x->Marker() | PNS::MK_LOCKED);
     }
@@ -449,12 +505,18 @@ TuneResult tune_shoving(Session& s, const Board& b, const TuneRequest& rq, const
     const long long result = placer.TuningLengthResult();
     r.length = rq.aim == Aim::Skew ? partner + result : result;
     r.skew = rq.aim == Aim::Skew ? result : 0;
-    say_stops(s, placer.stops, r);
+    say_stops(s, b, placer.stops, partner_net, r);
+    r.shove = Shove::None;
     if (r.status != TuneStatus::TooLong) {
-        if (!placer.FixRoute(vi(rq.to), nullptr, false))
-            throw RequestError("tune_refused", placer.shove_failed
-                                                   ? "the engine could not push the other copper aside for this meander"
-                                                   : "PNS could not fix this meander");
+        if (!placer.FixRoute(vi(rq.to), nullptr, false)) {
+            if (!placer.shove_failed)
+                throw RequestError("tune_refused", "PNS could not fix this meander");
+            say_stops(s, b, placer.stops, partner_net, r);
+            r.shove = Shove::Failed; // run_tune answers walkaround's meander instead
+            return r;
+        }
+        say_stops(s, b, placer.stops, partner_net, r);
+        r.shove = placer.pushed ? Shove::Pushed : Shove::None;
         r.proposal = without_unchanged(make_proposal(s.iface, b), b);
         refuse_locked(b, r.proposal);
         check_same_net_holes(b, r.proposal);
@@ -462,11 +524,44 @@ TuneResult tune_shoving(Session& s, const Board& b, const TuneRequest& rq, const
     return r;
 }
 
+// How far a tune's answer is from its target: the shoving answer is taken only
+// when it comes closer than walkaround's.
+long long miss(const TuneRequest& rq, const TuneResult& r)
+{
+    const long long got = rq.aim == Aim::Skew ? r.skew : r.length;
+    return got > rq.target ? got - rq.target : rq.target - got;
+}
+
+
 } // namespace
 
+TuneResult run_tune_in(const Board& b, const TuneRequest& rq, bool shove);
+
+// `mode: shove` never answers worse than walkaround: walkaround is tried first, in
+// its own session, and kept when it reaches the window (nothing is pushed then) or
+// when the shoving tune comes no closer; when the shoving tune's final push fails
+// its answer is walkaround's, said in `shove`.
 TuneResult run_tune(const Board& b, const TuneRequest& rq)
 {
-    Session s(b, rq.mode, true);
+    if (rq.mode != Mode::Shove)
+        return run_tune_in(b, rq, false);
+    TuneResult walk = run_tune_in(b, rq, false);
+    walk.shove = Shove::None;
+    if (walk.status != TuneStatus::TooShort)
+        return walk;
+    TuneResult shoved = run_tune_in(b, rq, true);
+    if (shoved.shove == Shove::Failed || (shoved.status != TuneStatus::Tuned && miss(rq, shoved) >= miss(rq, walk))) {
+        walk.shove = shoved.shove;
+        walk.stopped_by = shoved.stopped_by;
+        walk.stopped_edge = shoved.stopped_edge;
+        return walk;
+    }
+    return shoved;
+}
+
+TuneResult run_tune_in(const Board& b, const TuneRequest& rq, bool shove)
+{
+    Session s(b, shove ? Mode::Shove : Mode::Walkaround, true);
     const Track& t = tuned_track(s, b, rq);
     PNS::ITEM* it = s.item_of(t.id);
     if (!it)
@@ -480,7 +575,7 @@ TuneResult run_tune(const Board& b, const TuneRequest& rq)
             partner = partner_length(s, it, dp);
     }
     s.router.SetMode(tune_mode(rq.aim));
-    if (rq.mode == Mode::Shove) {
+    if (shove) {
         switch (rq.aim) {
         case Aim::Length: return tune_shoving<PNS::MEANDER_PLACER>(s, b, rq, t, it, partner);
         case Aim::PairLength: return tune_shoving<PNS::DP_MEANDER_PLACER>(s, b, rq, t, it, partner);

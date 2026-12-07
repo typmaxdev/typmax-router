@@ -68,6 +68,15 @@ to the top of every file it modifies ("Modified by the typmax-router authors, <d
 …"), so the patched copies the build compiles carry the notice GPL-3.0 §5(a) asks for,
 while `vendor/kicad/` itself stays byte for byte upstream.
 
+**Known, bounded:** `SHOVE` (`pns_shove.cpp`) never frees its root-line history (the
+pre-shove copies it keeps per shoved line; its destructor is empty), in KiCad as here,
+so every shove run leaves a little memory behind until the process ends: measured,
+about 7 KB per `route` in shove mode on the test boards, about 25 KB per `tune` in
+shove mode, and at most about 0.35 MB for a `tune` whose every push fails, where
+`src/tune.cpp` caps the shoves one tune tries (`SHOVE_TRIES_MAX`, 64; test
+`t_tune_shove_bounded`). A client that keeps one process for a long session restarts
+it when it grows; freeing the history would be a patch to `SHOVE`'s ownership.
+
 **Known, dormant:** `TOPOLOGY::NearestUnconnectedItem` (`pns_topology.cpp`) breaks a
 tie between equally near items in the order of a `std::set<ITEM*>`, an address order.
 Its callers are `ROUTER::GetNearestRatnestAnchor` and the GUI's finish-route helper;

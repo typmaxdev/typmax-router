@@ -103,6 +103,12 @@ never re-records the golden lines.
      *in* a stand-in (a member it lacks) means the core now uses more of it: add that
      member, at KiCad's default where it is a setting (`advanced_config.h`).
    - *a gate fails*: it is a behaviour change of the router; read it like any other.
+   - *always, even when nothing stops*: `src/tune.cpp`'s `SHOVING` (tune's shove mode)
+     repeats the second half of the meander placers' `CheckFit`, their check of a bump
+     against the meander so far (`CheckSelfIntersections` with width + spacing for one
+     track, width × 4 for a pair). Compare it with the release's
+     `MEANDER_PLACER::CheckFit` and `DP_MEANDER_PLACER::CheckFit`; `t_tune_shove_pair`'s
+     parity checks catch a pair that drifts.
 4. **Golden lines.** They change when routes change:
 
    ```sh

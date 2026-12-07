@@ -93,6 +93,10 @@ struct TuneRequest {
 };
 
 enum class TuneStatus { Tuned, TooShort, TooLong };
+// Mode::Shove: whether the answer pushed other copper aside, pushed none
+// (walkaround's meander reached the window, or nothing in the way could be
+// pushed), or is walkaround's because the final push failed
+enum class Shove { None, Pushed, Failed };
 
 struct TuneResult {
     Proposal proposal;
@@ -105,6 +109,7 @@ struct TuneResult {
     // not move far enough), sorted, each once
     std::vector<std::string> stopped_by;
     bool stopped_edge = false; // the board edge stopped a bump
+    Shove shove = Shove::None;
 };
 
 // Wall time of the last PNS world build (SyncWorld), for `timing` responses.

@@ -278,6 +278,7 @@ tj::Value do_tune(const tj::Value& p)
         stops.set("items", ids);
         stops.set("edge", t.stopped_edge);
         r.set("stopped_by", stops);
+        r.set("shove", t.shove == tr::Shove::Pushed ? "pushed" : t.shove == tr::Shove::Failed ? "failed" : "none");
     }
     return r;
 }

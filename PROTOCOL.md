@@ -355,18 +355,32 @@ Result:
   nothing. With `mode: shove` it also holds every track and via of another net the
   meander pushed aside, each as a remove plus an add (`route`'s shape); a `locked`
   item is never among them.
+- `shove` (`mode: shove` only, since service 0.5.0): `pushed` (the proposal pushes
+  other copper aside), `none` (it pushes nothing: walkaround's meander already reached
+  the window, or nothing in the way could be pushed, or pushing came no closer to the
+  target) or `failed` (the final push failed; the answer is walkaround's).
 - `stopped_by` (`mode: shove` only, since service 0.5.0): `{"items": [ids], "edge":
   bool}`, what kept a bump out or made it smaller because shove could not move it:
-  the ids of pads, keepouts, `copper`, `locked` tracks and vias (for `skew`, the
-  partner's tracks too), and of tracks and vias a push could not move far enough,
-  sorted, each once; `edge` is true when the board edge did. It names what stopped
-  bumps while the meander was planned, so it may name something even when `status`
-  is `tuned` (a bump made smaller there, the target still reached).
-- With `mode: shove` the meander is planned bump by bump, each pushing what it meets
-  aside, and the final line is then pushed into the board once, afresh, so other
-  copper moves only as far as the final meander needs. When that last push fails
-  (rare: the pushes made while planning were each possible, and their sum is not) the
-  answer is `tune_refused` and nothing is proposed.
+  the ids of pads, keepouts, `copper`, `locked` tracks and vias, and of tracks and
+  vias a push could not move far enough, sorted, each once; `edge` is true when the
+  board edge did. A `skew` tune's partner always stops the bumps on its side and is
+  never named. It names what stopped bumps while the meander was planned, so it may
+  name something even when `status` is `tuned` (a bump made smaller there, the
+  target still reached); it is empty when walkaround's meander reached the window.
+- How `mode: shove` answers: walkaround is tried first and kept when it reaches the
+  window (or the line is `too_long`), so nothing is pushed that need not be. Else the
+  meander is planned bump by bump, each pushing what it meets aside (at most 64
+  pushes are tried; past them a bump that meets copper is refused, as in
+  `walkaround`), and the final line is then pushed into the board once, afresh, so
+  other copper moves only as far as the final meander needs. The answer is never
+  further from the target than walkaround's: when the shoving meander comes no
+  closer, or its final push fails (the pushes made while planning were each possible
+  and their sum is not, e.g. a pushed track meeting pads behind it), the answer is
+  walkaround's meander.
+- **A pushed track or via of another net gets longer**: it goes round the bumps. On
+  the test board two neighbours 1 mm away grew from 26.000 to 27.453 mm each for a
+  50 mm target. The proposal carries their new copper; a client that holds lengths or
+  a pair's skew on other nets measures them again.
 - Determinism and the golden-line gate are `route`'s.
 
 ## `ping`, `stats`
@@ -405,7 +419,7 @@ binary offers without probing for `unknown_method`; a binary older than 0.4.0 ha
 | `pair_not_coupled` | a `route_pair` `start`/`end` whose `n` end is not the item the engine couples with its `p` end; a `tune` pair aim with no partner track the engine assembles, or no coupled section in the span |
 | `pair_class_mismatch` | the two members' classes differ in `track_width`, `via_diameter` or `via_drill` |
 | `gap_too_small` | a `route_pair` `gap` under the pair's clearance, or a `via_gap` under the least the rules admit |
-| `tune_refused` | the meander placer refuses the span (e.g. `from` snaps onto the centreline where `to` is); a `shove` tune whose final push fails |
+| `tune_refused` | the meander placer refuses the span (e.g. `from` snaps onto the centreline where `to` is) |
 | `stale_proposal` | `apply` with a wrong `base_revision`, a missing remove id, or a duplicate id |
 | `timeout` | **fatal**: the request exceeded its time limit (or its line did not parse within the default limit: `id` null) |
 | `internal_error` | an engine exception; the service continues |
@@ -437,8 +451,9 @@ serves the six methods of service 0.3.1).
 
 - `tune` takes `mode: shove`: other nets' tracks and vias are pushed aside for the
   meander with the engine's shove (each aim; for `skew` the partner is never pushed)
-  and come back in the proposal; its result carries `stopped_by`. `walkaround` stays
-  the default and its answers are unchanged.
+  and come back in the proposal; its result carries `shove` and `stopped_by`. It
+  never answers further from the target than `walkaround`, which stays the default
+  with its answers unchanged.
 - 0.5.0 carries patches/0006, an access change in the pair tuner's header that the
   shoving tuner (src/tune.cpp) needs; it changes no behaviour of KiCad's code.
 - No answer to an existing request changed beyond `engine.version`: the golden lines

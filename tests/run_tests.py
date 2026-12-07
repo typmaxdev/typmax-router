@@ -1299,14 +1299,16 @@ def t_tune_pair(binary):
 TUNE_SHOVE = dict(TUNE, target=45 * MM, amplitude=[200_000, 1_500_000])
 # PROTOCOL.md's guarantees table: copper clearance holds to within KiCad's 0.5 um
 # epsilon. A shoved track can sit a few nm inside the clearance of a bump it made
-# room for (measured: 10 nm), as a route's shove can; drc_lite's own slack is 2 nm.
-SHOVE_TOL = 500
+# room for (measured: 10 nm here, 20 nm at most over a review's sweeps), as a
+# route's shove can; drc_lite's own slack is 2 nm. 50 nm, between copper only:
+# the edge and holes keep drc_lite's 2 nm.
+SHOVE_TOL = 50
 
 
 def clean_shoved(b, proposal, what):
     nb = drc_lite.apply(b, proposal)
     ids = {a["id"] for a in proposal["add"]}
-    bad = drc_lite.violations(nb, ids, tol=SHOVE_TOL)
+    bad = drc_lite.violations(nb, ids, copper_tol=SHOVE_TOL)
     check(not bad, f"{what}: clearance violations {bad[:5]}")
     twice = drc_lite.overlaps(nb, ids)
     check(not twice, f"{what}: same-net copper laid twice {twice[:5]}")
@@ -1336,8 +1338,54 @@ def t_tune_shove(binary):
         check(connected(pr, "C", [2 * MM, 9 * MM], [28 * MM, 9 * MM]), "shoved C broken")
         line = c.request("tune", dict(TUNE_SHOVE, mode="shove"), raw_response=True)
         check(json.loads(line)["result"] == res, "the same shove tune twice differs")
+        check(res["shove"] == "pushed", f"shove: {res['shove']}")
         applied = c.call("apply", {"proposal": pr, "base_revision": res["revision"]})
         check(applied["removed"] == 3, f"apply: {applied}")
+        c.call("load_board", {"board": b})
+        # walkaround reaches the window: nothing is pushed, the answer is walkaround's
+        easy = dict(TUNE_SHOVE, target=25 * MM)
+        res = c.call("tune", dict(easy, mode="shove"))
+        check(res["shove"] == "none" and res["proposal"] == c.call("tune", easy)["proposal"], "no push when none is needed")
+        long = c.call("tune", dict(TUNE_SHOVE, target=10 * MM, mode="shove"))
+        check(long["status"] == "too_long" and long["proposal"] == {"remove": [], "add": []} and long["shove"] == "none",
+              f"too long: {long['status']}")
+
+
+def joined(b, net, a, z):
+    """Is point a joined to point z through the net's tracks and vias of board b?"""
+    adj = {}
+    for t in b["tracks"]:
+        if t["net"] == net:
+            u, v = tuple(t["start"]), tuple(t["end"])
+            adj.setdefault(u, set()).add(v)
+            adj.setdefault(v, set()).add(u)
+    a, z = tuple(a), tuple(z)
+    seen, todo = {a}, [a]
+    while todo:
+        for n in adj.get(todo.pop(), ()):
+            if n not in seen:
+                seen.add(n)
+                todo.append(n)
+    return z in seen
+
+
+def t_tune_shove_via(binary):
+    """A neighbour that changes layer through a via beside the span: pushed copper
+    stays clean and the net stays joined pad to pad."""
+    b = board("tune_shove")
+    b["tracks"] = [b["tracks"][0],
+                   {"id": "trk-b1", "net": "B", "layer": "F.Cu", "start": [2 * MM, 11 * MM], "end": [15 * MM, 11 * MM], "width": 250_000},
+                   {"id": "trk-b2", "net": "B", "layer": "B.Cu", "start": [15 * MM, 11 * MM], "end": [28 * MM, 11 * MM], "width": 250_000},
+                   b["tracks"][2]]
+    b["vias"] = [{"id": "via-b", "net": "B", "position": [15 * MM, 11 * MM], "diameter": 600_000, "drill": 300_000,
+                  "layers": ["F.Cu", "B.Cu"]}]
+    with RouterClient(binary) as c:
+        c.call("load_board", {"board": b})
+        res = c.call("tune", dict(TUNE_SHOVE, mode="shove"))
+        check(res["shove"] == "pushed" and res["status"] == "tuned", f"via board: {res['shove']} {res['status']}")
+        nb = clean_shoved(b, res["proposal"], "tune shove, a via")
+        check(joined(nb, "B", [2 * MM, 11 * MM], [28 * MM, 11 * MM]), "B is broken")
+        check(joined(nb, "C", [2 * MM, 9 * MM], [28 * MM, 9 * MM]), "C is broken")
 
 
 def t_tune_shove_stops(binary):
@@ -1361,23 +1409,107 @@ def t_tune_shove_stops(binary):
               f"both locked: {res['status']}")
         check(res["stopped_by"]["items"] == ["trk-b1", "trk-c1"], f"stopped_by: {res['stopped_by']}")
         check(res["proposal"] == c.call("tune", TUNE_SHOVE)["proposal"], "nothing to push: walkaround's meander")
+        # a row of net-D pads where C was, and B locked: nothing in reach can be
+        # pushed, so walkaround's meander is the answer, and the pads are named
         padded = board("tune_shove")
-        padded["tracks"] = padded["tracks"][:2]  # no C
-        padded["pads"].append({"id": "U5.1", "footprint": "U5", "pad": "1", "net": "D", "layers": ["F.Cu"],
-                               "shape": "rect", "position": [15 * MM, 8_800_000], "rotation": 0,
-                               "size": [1_000_000, 600_000], "drill": None})
+        padded["tracks"] = [padded["tracks"][0], dict(padded["tracks"][1], locked=True)]
+        padded["pads"] = [p for p in padded["pads"] if p["net"] != "C"] + [
+            {"id": f"U5.{k}", "footprint": "U5", "pad": str(k), "net": "D", "layers": ["F.Cu"], "shape": "rect",
+             "position": [(7 + 2 * k) * MM, 8_800_000], "rotation": 0, "size": [1_000_000, 600_000], "drill": None}
+            for k in range(1, 8)]
         c.call("load_board", {"board": padded})
         res = c.call("tune", dict(TUNE_SHOVE, mode="shove"))
-        check("U5.1" in res["stopped_by"]["items"], f"the pad stops: {res['stopped_by']}")
-        clean_shoved(padded, res["proposal"], "tune shove, a pad")
+        check(res["shove"] == "none" and res["proposal"] == c.call("tune", TUNE_SHOVE)["proposal"],
+              f"nothing to push: walkaround's meander ({res['shove']})")
+        check("trk-b1" in res["stopped_by"]["items"] and any(i.startswith("U5.") for i in res["stopped_by"]["items"]),
+              f"the pads and the locked track stop: {res['stopped_by']}")
         edged = board("tune_shove")
-        edged["tracks"] = edged["tracks"][:2]
+        edged["tracks"] = [edged["tracks"][0], dict(edged["tracks"][1], locked=True)]
         edged["pads"] = [p for p in edged["pads"] if p["net"] != "C"]
         edged["outline"] = [[[0, 8_600_000], [30 * MM, 8_600_000], [30 * MM, 20 * MM], [0, 20 * MM]]]
         c.call("load_board", {"board": edged})
-        res = c.call("tune", dict(TUNE_SHOVE, mode="shove"))
+        res = c.call("tune", dict(TUNE_SHOVE, target=60 * MM, mode="shove"))
         check(res["stopped_by"]["edge"] is True, f"the edge stops: {res['stopped_by']}")
         clean_shoved(edged, res["proposal"], "tune shove, the edge")
+
+
+def t_tune_shove_fallback(binary):
+    """When the final push fails (its pushes were each possible while planning,
+    their sum is not: a row of pads behind the pushed track), the answer is
+    walkaround's meander, `shove` says "failed", and what the push met is named."""
+    b = board("tune")
+    b["pads"] = [p for p in b["pads"] if p["id"] != "U3.1"] + [
+        {"id": "J1.1", "footprint": "J1", "pad": "1", "net": "B", "layers": ["F.Cu", "B.Cu"], "shape": "circle",
+         "position": [2 * MM, 10_500_000], "rotation": 0, "size": [600_000, 600_000], "drill": 300_000},
+        {"id": "J2.1", "footprint": "J2", "pad": "1", "net": "B", "layers": ["F.Cu", "B.Cu"], "shape": "circle",
+         "position": [28 * MM, 10_500_000], "rotation": 0, "size": [600_000, 600_000], "drill": 300_000}] + [
+        {"id": f"X{i}", "footprint": f"X{i}", "pad": "1", "net": f"P{i}", "layers": ["F.Cu"], "shape": "rect",
+         "position": [x * MM, 11_700_000], "rotation": 0, "size": [800_000, 400_000], "drill": None}
+        for i, x in enumerate(range(9, 22, 2))]
+    b["tracks"].append({"id": "trk-b0", "net": "B", "layer": "F.Cu", "start": [2 * MM, 10_500_000],
+                        "end": [28 * MM, 10_500_000], "width": 250_000})
+    q = dict(TUNE, target=36 * MM, amplitude=[200_000, 1_000_000])
+    with RouterClient(binary) as c:
+        c.call("load_board", {"board": b})
+        walk = c.call("tune", q)
+        res = c.call("tune", dict(q, mode="shove"))
+        check(res["shove"] == "failed", f"shove: {res['shove']}")
+        check(res["proposal"] == walk["proposal"] and res["length"] == walk["length"], "the answer is walkaround's")
+        check("trk-b0" in res["stopped_by"]["items"], f"what the push met is named: {res['stopped_by']}")
+
+
+def fenced(span_mm):
+    """A net-A track with three other-net tracks each side at 0.45 mm pitch, the
+    outermost locked: every push fails (security review r1 of service 0.5.0)."""
+    L, y0 = span_mm * MM, 30 * MM
+    pads, tracks = [], [{"id": "trk-a1", "net": "A", "layer": "F.Cu", "start": [5 * MM, y0], "end": [5 * MM + L, y0],
+                         "width": 250_000}]
+
+    def pad(pid, net, x, y):
+        pads.append({"id": pid, "footprint": pid.split(".")[0], "pad": "1", "net": net, "layers": ["F.Cu"],
+                     "shape": "rect", "position": [x, y], "rotation": 0, "size": [200_000, 200_000], "drill": None})
+    pad("UA.1", "A", 5 * MM, y0)
+    pad("UB.1", "A", 5 * MM + L, y0)
+    k = 0
+    for side in (1, -1):
+        for j in (1, 2, 3):
+            k += 1
+            y = y0 + side * j * 450_000
+            pad(f"P{k}.1", f"N{k}", 3 * MM, y)
+            pad(f"Q{k}.1", f"N{k}", 7 * MM + L, y)
+            tracks.append({"id": f"trk-n{k}", "net": f"N{k}", "layer": "F.Cu", "start": [3 * MM, y], "end": [7 * MM + L, y],
+                           "width": 250_000, **({"locked": True} if j == 3 else {})})
+    b = board("tune")
+    b.update(pads=pads, tracks=tracks, outline=[[[0, 0], [L + 10 * MM, 0], [L + 10 * MM, 60 * MM], [0, 60 * MM]]])
+    return b
+
+
+def rss_kb(pid):
+    return int(subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout.strip())
+
+
+def t_tune_shove_bounded(binary):
+    """Where every push fails, a shove tune's tries are capped: an 80 mm fenced span
+    answers in well under a second in a few MB (it was 14 s and 3.4 GB), and twenty
+    such requests in one process grow it by a bounded amount (KiCad's SHOVE keeps a
+    little per run; SOURCE.md)."""
+    b = fenced(80)
+    q = {"aim": "length", "net": "A", "target": 120 * MM, "tolerance": 100_000, "track": "trk-a1",
+         "from": [6 * MM, 30 * MM], "to": [84 * MM, 30 * MM], "mode": "shove"}
+    with RouterClient(binary) as c:
+        c.call("load_board", {"board": b})
+        t = time.perf_counter()
+        res = c.call("tune", q)
+        took = time.perf_counter() - t
+        check(res["status"] == "too_short", f"fenced: {res['status']}")
+        clean_shoved(b, res["proposal"], "fenced")
+        check(took < 5, f"fenced: {took:.1f} s")
+        first = rss_kb(c.proc.pid)
+        for _ in range(19):
+            c.call("tune", q)
+        grown = rss_kb(c.proc.pid) - first
+        check(first < 100_000, f"fenced: {first} KB after one request")
+        check(grown < 40_000, f"fenced: grew {grown} KB over 19 more requests")
 
 
 def t_tune_shove_pair(binary):
@@ -1387,6 +1519,11 @@ def t_tune_shove_pair(binary):
         c.call("load_board", {"board": b})
         q = dict(TUNE_PAIR, target=30 * MM, amplitude=[200_000, 1_500_000])
         check(c.call("tune", q)["status"] == "too_short", "pair walkaround falls short")
+        c.call("load_board", {"board": board("tune_pair")})  # nothing in the way: walkaround's answer, both aims
+        for one in (TUNE_PAIR, dict(TUNE_PAIR, aim="skew", target=1 * MM)):
+            r = c.call("tune", dict(one, mode="shove"))
+            check(r["shove"] == "none" and r["proposal"] == c.call("tune", one)["proposal"], f"{one['aim']}: parity")
+        c.call("load_board", {"board": b})
         res = c.call("tune", dict(q, mode="shove"))
         check(res["status"] == "tuned" and abs(res["length"] - 30 * MM) <= 100_000, f"pair shove: {res['status']}")
         pr = res["proposal"]
@@ -1398,7 +1535,7 @@ def t_tune_shove_pair(binary):
         sk = c.call("tune", dict(q, aim="skew", target=3 * MM, mode="shove"))
         check(sk["status"] == "tuned" and abs(sk["skew"] - 3 * MM) <= 100_000, f"skew shove: {sk['status']}")
         check("trk-n1" not in sk["proposal"]["remove"], f"skew pushed its partner: {sk['proposal']['remove']}")
-        check("trk-n1" in sk["stopped_by"]["items"], f"the partner stops: {sk['stopped_by']}")
+        check("trk-n1" not in sk["stopped_by"]["items"], f"the partner is never named: {sk['stopped_by']}")
         clean_shoved(b, sk["proposal"], "tune skew shove")
 
 
@@ -1455,7 +1592,7 @@ SYNTHETIC = [t_checker_self_test, t_protocol_errors, t_base_revision_required, t
              t_one_layer_via, t_via_at_trace_end, t_integers_only, t_utf8, t_duplicate_keys_linear, t_parse_is_time_limited,
              t_max_line_is_bounded, t_argv_strict, t_internal_crash, t_engine_identity, t_error_detail, t_converter, t_fixture_zone_filter, t_spdx_headers, t_no_local_paths, t_patch_notices, t_timeout,
              t_ping_methods, t_route_pair, t_route_pair_shove, t_route_pair_vias, t_route_pair_dangling,
-             t_route_pair_waypoints, t_route_pair_off_axis, t_route_pair_from_stubs, t_route_pair_kept_copper, t_route_pair_detour, t_route_pair_errors, t_tune_length, t_tune_keeps_untouched, t_tune_shape, t_tune_pair, t_tune_shove, t_tune_shove_stops, t_tune_shove_pair, t_tune_errors]
+             t_route_pair_waypoints, t_route_pair_off_axis, t_route_pair_from_stubs, t_route_pair_kept_copper, t_route_pair_detour, t_route_pair_errors, t_tune_length, t_tune_keeps_untouched, t_tune_shape, t_tune_pair, t_tune_shove, t_tune_shove_stops, t_tune_shove_fallback, t_tune_shove_via, t_tune_shove_bounded, t_tune_shove_pair, t_tune_errors]
 
 
 # ---- determinism ---------------------------------------------------------------
