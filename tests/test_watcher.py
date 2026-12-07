@@ -96,6 +96,7 @@ for g in synthetic determinism; do echo PASS > build/kicad-update/$g.status; don
 echo SKIP > build/kicad-update/fixtures.status; echo SAME > build/kicad-update/golden.status
 cp tests/golden/responses.jsonl build/kicad-update/golden.jsonl
 echo "update_kicad: vendor/kicad: 10.0.7 -> $1: 3 changed, 0 added, 0 removed"
+echo "update_kicad: gate synthetic: PASS (log: $PWD/build/kicad-update/synthetic.log)"
 """
 
 
@@ -162,6 +163,8 @@ def t_watch():
         report = rp.read_text() if rp.exists() else "(no report)"
         check("patch release, prepared on `update/kicad-10.0.8`" in report and "| synthetic | PASS |" in report,
               f"the report says what ran:\n{report}")
+        check("(log: build/kicad-update/synthetic.log)" in report and str(d) not in report,
+              f"the report names no absolute path (it is committed):\n{report}")
         check(not git("worktree", "list", "--porcelain").stdout.count("watch-worktree"), "the scratch worktree is gone")
         check((repo / "reports" / "kicad-10.0.8.golden.jsonl").exists(), "the new golden lines are kept for the macOS gate")
 

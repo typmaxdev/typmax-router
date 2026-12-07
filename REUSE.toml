@@ -9,6 +9,13 @@ path = ["tests/boards/**", "tests/golden/**"]
 SPDX-FileCopyrightText = "2026 The typmax-router authors"
 SPDX-License-Identifier = "MIT"
 
+# What the release watch writes and an update branch commits (reports/README.md):
+# kicad-<tag>.md, kicad-<tag>.golden.jsonl, watch.log. Generated, so no header.
+[[annotations]]
+path = ["reports/**"]
+SPDX-FileCopyrightText = "2026 The typmax-router authors"
+SPDX-License-Identifier = "MIT"
+
 # A directory may hold its own REUSE.toml for its files (REUSE 3.2: the nearest one
 # applies); tests/run_tests.py reads every one.
 

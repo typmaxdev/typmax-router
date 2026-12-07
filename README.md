@@ -81,7 +81,7 @@ file names its licence in an `SPDX-License-Identifier` line (or in
 | `vendor/kicad/` | as each file says, listed in `vendor/kicad.manifest` (mostly GPL-3.0/2.0-or-later; Clipper2 BSL-1.0) |
 | `src/`, `shim/`, `patches/`, `CMakeLists.txt`, the binary | GPL-3.0-or-later |
 | `PROTOCOL.md` | CC0-1.0: anyone may implement it |
-| `tools/`, `tests/`, `docker/`, `.github/` and repository config | MIT |
+| `tools/`, `tests/`, `docker/`, `.github/`, `reports/` and repository config | MIT |
 | `CODE_OF_CONDUCT.md` | CC-BY-4.0 (Contributor Covenant 2.1) |
 | other documents | GPL-3.0-or-later |
 

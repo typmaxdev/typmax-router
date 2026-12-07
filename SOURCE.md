@@ -109,7 +109,7 @@ GPL-3.0-or-later with portions under ISC (Mapbox earcut), as KiCad's own
 
 This repository's own files: `src/`, `shim/`, `patches/` and `CMakeLists.txt` are
 GPL-3.0-or-later (they link, build or modify PNS; `shim/time_limit.cpp` keeps its
-upstream header); `PROTOCOL.md` is CC0-1.0; `tools/`, `tests/`, `docker/` and `.github/` are
+upstream header); `PROTOCOL.md` is CC0-1.0; `tools/`, `tests/`, `docker/`, `.github/` and `reports/` are
 MIT. Every other file of ours carries an `SPDX-License-Identifier` line, or is
 named in `REUSE.toml` (files that cannot carry one); `tests/run_tests.py` `t_spdx_headers` checks
 every tracked file. README.md, "Licences", is the summary.
