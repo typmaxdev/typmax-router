@@ -85,6 +85,9 @@ def main():
                 "\"Updating to a new KiCad release\".", ""]
     out += ["## Update", "", f"`update_kicad.sh` exit **{a.update_rc}**: {UPDATE_RC.get(a.update_rc, 'unexpected')}.", ""]
     keep = [l for l in lines if re.search(r"^(tag |patch |vendor/kicad|.*has no |.*does not apply|try-build|gate |golden|build failed|dry run|patches/series)", l)]
+    # the report is committed: name update_kicad.sh's outputs from the repository root,
+    # never by the runner's or a developer's absolute path (t_no_local_paths)
+    keep = [re.sub(r"/\S*/(build/kicad-update/)", r"\1", l) for l in keep]
     out += ["```"] + (keep or ["(no output)"]) + ["```", ""]
     if a.kind == "patch":
         g = pathlib.Path(a.gates) if a.gates else None

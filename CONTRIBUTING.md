@@ -28,8 +28,8 @@ fails while any commit in it lacks the line. To add it to commits you already ma
 
 Contributions are accepted under the licence each file already states in its
 `SPDX-License-Identifier` line (README.md, "Licences"): GPL-3.0-or-later for the
-service, the patches and the build; MIT for `tools/`, `tests/`, `docker/` and
-`.github/`; CC0-1.0 for PROTOCOL.md. A new file states its licence on its first lines
+service, the patches and the build; MIT for `tools/`, `tests/`, `docker/`,
+`.github/` and `reports/`; CC0-1.0 for PROTOCOL.md. A new file states its licence on its first lines
 (or gets an entry in REUSE.toml if it cannot carry a comment); `t_spdx_headers` fails
 otherwise.
 
