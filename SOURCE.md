@@ -5,13 +5,14 @@
 The router is KiCad's own push-and-shove router (PNS: `pcbnew/router/`, by Tomasz
 Wlostowski / CERN and the KiCad developers), built from a KiCad release tag with
 the parts of KiCad it includes replaced by small stand-ins. Phase 1 prototyped on
-Horizon EDA's copy of PNS; it was replaced by KiCad 10.0.7.
+Horizon EDA's copy of PNS; it was replaced by KiCad 10.0.7, and service 0.5.1 moved
+to KiCad 10.0.8.
 
 ## The vendored release
 
 <!-- BEGIN update_kicad.sh (generated; do not edit) -->
-- **Tag:** `10.0.7`
-- **Commit:** `69cafb907ebc09e7722a2a464b1d466fc2e3608d` (2026-10-06)
+- **Tag:** `10.0.8`
+- **Commit:** `e432beac2668303194ba2040274f9e5efe773fc0` (2026-10-29)
 - **Repository:** https://gitlab.com/kicad/code/kicad.git
 - **Files:** 160 (tools/kicad_closure.txt), each with its sha256 and licence in `vendor/kicad.manifest`
 - **Patches:** 6 (patches/series)
@@ -79,12 +80,27 @@ it when it grows; freeing the history would be a patch to `SHOVE`'s ownership.
 
 **Known, dormant:** `TOPOLOGY::NearestUnconnectedItem` (`pns_topology.cpp`) breaks a
 tie between equally near items in the order of a `std::set<ITEM*>`, an address order.
-Its callers are `ROUTER::GetNearestRatnestAnchor` and the GUI's finish-route helper;
-the service calls neither (no `suggest_finish`), so no answer depends on it today. A
+Its callers are `ROUTER::GetNearestRatnestAnchor` and the GUI's finish-route helper,
+which the service never calls (no `suggest_finish`), and the placers'
+`updateLeadingRatLine`, which `LINE_PLACER::Move` and `DIFF_PAIR_PLACER::Move` run on
+every move: its only output is the ratline handed to `DisplayRatline`, a no-op in
+`src/world.hpp`, so no answer depends on it today. KiCad 10.0.8 lets the board
+interface drop items the board already joins (through zones) from that search
+(`ROUTER_IFACE::RemoveBoardConnected`), so the hook runs on that route path too;
+`src/world.hpp`'s `IFACE` keeps the default, which drops nothing, because the protocol
+models no zones. The tie-break is unchanged. A
 feature that does (a "finish this route" method) needs the same treatment as 0003
 first. The other pointer-keyed sets in the router are membership tests or order-free. Shove's 1000 ms wall-clock cap
 needs no patch in KiCad 10: it is the persistent parameter `shove_time_limit`, which
 `src/engine.cpp` sets to `INT_MAX` through the settings stand-in.
+
+**Known, unreachable:** KiCad 10.0.8's `shape_index.h` returns early (`wxCHECK`) on an
+item with no shape, where 10.0.7 dereferenced it. With the `wx/debug.h` stand-in that
+early return is real, so such an item would be indexed as an empty box and collide with
+nothing, a silent clearance miss where 10.0.7 crashed. Every item `src/world.cpp` builds
+has a shape on every layer it spans (vias stay in KiCad's NORMAL stack mode); a change
+that could give one none (another via stack mode, a solid without a shape) must refuse
+it before the engine sees it.
 
 ### Build
 
