@@ -11,8 +11,8 @@ to KiCad 10.0.8.
 ## The vendored release
 
 <!-- BEGIN update_kicad.sh (generated; do not edit) -->
-- **Tag:** `10.0.8`
-- **Commit:** `e432beac2668303194ba2040274f9e5efe773fc0` (2026-10-29)
+- **Tag:** `10.0.9`
+- **Commit:** `dbb37d93a26b6d60541c95be4c5ef2bf992c1ab3` (2026-12-11)
 - **Repository:** https://gitlab.com/kicad/code/kicad.git
 - **Files:** 160 (tools/kicad_closure.txt), each with its sha256 and licence in `vendor/kicad.manifest`
 - **Patches:** 6 (patches/series)
